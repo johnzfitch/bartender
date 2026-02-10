@@ -2,7 +2,6 @@ import GLib from "gi://GLib"
 import AstalWp from "gi://AstalWp"
 import { createBinding, createState, For, onCleanup } from "ags"
 import { execAsync } from "ags/process"
-import ConfigService from "../services/config"
 import AudioControlService from "../services/audioctl"
 
 type JackMode = "speakers" | "headphones" | "both"
@@ -20,8 +19,6 @@ export default function AudioMixer() {
 
   // Output jack state (speakers/headphones/both) - codec-agnostic
   const [jackMode, setJackMode] = createState<JackMode>("speakers")
-  const config = ConfigService.get_default()
-  const audioCard = String(config.config.audio.card)
   const audioCtl = AudioControlService.get_default()
 
   async function refreshJackMode(): Promise<void> {
@@ -29,8 +26,8 @@ export default function AudioMixer() {
       const speakerCtl = audioCtl.speakerControl
       const headphoneCtl = audioCtl.headphoneControl
 
-      const speakerOn = await audioCtl.getControlState(speakerCtl, audioCard)
-      const headphoneOn = await audioCtl.getControlState(headphoneCtl, audioCard)
+      const speakerOn = await audioCtl.getControlState(speakerCtl)
+      const headphoneOn = await audioCtl.getControlState(headphoneCtl)
 
       if (speakerOn && headphoneOn) {
         setJackMode("both")
@@ -51,16 +48,16 @@ export default function AudioMixer() {
 
       switch (mode) {
         case "speakers":
-          await audioCtl.setControlState(speakerCtl, audioCard, "on")
-          await audioCtl.setControlState(headphoneCtl, audioCard, "off")
+          await audioCtl.setControlState(speakerCtl, "on")
+          await audioCtl.setControlState(headphoneCtl, "off")
           break
         case "headphones":
-          await audioCtl.setControlState(speakerCtl, audioCard, "off")
-          await audioCtl.setControlState(headphoneCtl, audioCard, "on")
+          await audioCtl.setControlState(speakerCtl, "off")
+          await audioCtl.setControlState(headphoneCtl, "on")
           break
         case "both":
-          await audioCtl.setControlState(speakerCtl, audioCard, "on")
-          await audioCtl.setControlState(headphoneCtl, audioCard, "on")
+          await audioCtl.setControlState(speakerCtl, "on")
+          await audioCtl.setControlState(headphoneCtl, "on")
           break
       }
       setJackMode(mode)

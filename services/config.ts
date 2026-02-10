@@ -27,7 +27,7 @@ export interface FeedConfig {
 }
 
 export interface AudioConfig {
-  card: number
+  card?: number
 }
 
 export interface ComfyUIConfig {
@@ -109,9 +109,7 @@ const DEFAULT_CONFIG: Config = {
     incremental_hours: 6,
     enable_incremental: true,
   },
-  audio: {
-    card: 3,
-  },
+  audio: {},
   comfyui: {
     dir: "~/ComfyUI",
     port: 8188,
@@ -655,8 +653,9 @@ incremental_hours = ${config.feed.incremental_hours}
 enable_incremental = ${config.feed.enable_incremental}
 
 [audio]
-# ALSA card number for speaker/headphone toggle (find with: aplay -l)
-card = ${config.audio.card}
+# Optional: ALSA card number override (auto-detected if not set)
+# Find your card with: aplay -l
+${config.audio.card !== undefined ? `card = ${config.audio.card}` : "# card = 0"}
 
 [comfyui]
 # ComfyUI installation directory (supports ~/)

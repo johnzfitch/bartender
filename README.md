@@ -125,7 +125,7 @@ bartender/
 │   ├── Feed.tsx              # Displays feed.current, click → openCurrent()
 │   ├── Vpn.tsx               # VPN icon + rotation toggle
 │   ├── ProxyForge.tsx        # Proxy status + controls
-│   └── Audio.tsx             # ALSA toggle (amixer card 3)
+│   └── Audio.tsx             # ALSA toggle (auto-detects card)
 │
 ├── styles/
 │   └── style.scss            # GTK4 CSS with SCSS preprocessing
@@ -165,7 +165,8 @@ debug_log = false  # default: false
 cache_size = 1000  # default: 1000
 
 [audio]
-card = 3  # ALSA card number (find with: aplay -l)
+# ALSA card number (auto-detected if not set, find with: aplay -l)
+# card = 2
 
 [comfyui]
 dir = "~/ComfyUI"  # Supports ~/ for home directory

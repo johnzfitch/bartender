@@ -2,7 +2,6 @@ import GLib from "gi://GLib"
 import Gdk from "gi://Gdk?version=4.0"
 import { createState, onCleanup } from "ags"
 import { execAsync } from "ags/process"
-import ConfigService from "../services/config"
 import AudioControlService from "../services/audioctl"
 
 type AudioMode = "speakers" | "headphones" | "both" | "muted"
@@ -11,18 +10,16 @@ export default function Audio() {
   const [mode, setMode] = createState<AudioMode>("speakers")
   const [icon, setIcon] = createState("audio-speakers-symbolic")
 
-  // Get audio card from config and control service
-  const config = ConfigService.get_default()
-  const audioCard = String(config.config.audio.card)
   const audioCtl = AudioControlService.get_default()
 
   async function refresh(): Promise<void> {
+    if (!audioCtl.initialized) return
     try {
       const speakerCtl = audioCtl.speakerControl
       const headphoneCtl = audioCtl.headphoneControl
 
-      const speakerOn = await audioCtl.getControlState(speakerCtl, audioCard)
-      const headphoneOn = await audioCtl.getControlState(headphoneCtl, audioCard)
+      const speakerOn = await audioCtl.getControlState(speakerCtl)
+      const headphoneOn = await audioCtl.getControlState(headphoneCtl)
 
       let newMode: AudioMode
       if (speakerOn && headphoneOn) {
@@ -70,7 +67,7 @@ export default function Audio() {
     const speakerCtl = audioCtl.speakerControl
     const headphoneCtl = audioCtl.headphoneControl
 
-    // Cycle: speakers -> headphones -> both -> speakers (muted -> speakers)
+    // Cycle: speakers -> headphones -> both -> muted -> speakers
     let newMode: AudioMode
     switch (current) {
       case "speakers":
@@ -80,7 +77,7 @@ export default function Audio() {
         newMode = "both"
         break
       case "both":
-        newMode = "speakers"
+        newMode = "muted"
         break
       case "muted":
         newMode = "speakers"
@@ -88,18 +85,29 @@ export default function Audio() {
     }
 
     try {
+      // Ensure Master is always on (global control on some systems)
+      // Only do this if Master exists and is not our speaker/headphone control
+      const masterExists = await audioCtl.getControlState("Master").catch(() => null)
+      if (masterExists !== null && speakerCtl !== "Master" && headphoneCtl !== "Master") {
+        await audioCtl.setControlState("Master", "on").catch(() => {})
+      }
+
       switch (newMode) {
         case "speakers":
-          await audioCtl.setControlState(speakerCtl, audioCard, "on")
-          await audioCtl.setControlState(headphoneCtl, audioCard, "off")
+          await audioCtl.setControlState(speakerCtl, "on")
+          await audioCtl.setControlState(headphoneCtl, "off")
           break
         case "headphones":
-          await audioCtl.setControlState(speakerCtl, audioCard, "off")
-          await audioCtl.setControlState(headphoneCtl, audioCard, "on")
+          await audioCtl.setControlState(speakerCtl, "off")
+          await audioCtl.setControlState(headphoneCtl, "on")
           break
         case "both":
-          await audioCtl.setControlState(speakerCtl, audioCard, "on")
-          await audioCtl.setControlState(headphoneCtl, audioCard, "on")
+          await audioCtl.setControlState(speakerCtl, "on")
+          await audioCtl.setControlState(headphoneCtl, "on")
+          break
+        case "muted":
+          await audioCtl.setControlState(speakerCtl, "off")
+          await audioCtl.setControlState(headphoneCtl, "off")
           break
       }
 

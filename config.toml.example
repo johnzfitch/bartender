@@ -52,8 +52,9 @@ incremental_hours = 6
 enable_incremental = true
 
 [audio]
-# ALSA card number for speaker/headphone toggle (find with: aplay -l)
-card = 3
+# Optional: ALSA card number override (auto-detected if not set)
+# Find your card with: aplay -l
+# card = 2
 
 [comfyui]
 # ComfyUI installation directory (supports ~/)

@@ -11,6 +11,7 @@ class AudioControlService {
 
   private _speakerControl: string = "Line Out"
   private _headphoneControl: string = "Headphone"
+  private _audioCard: string = "0"
   private _initialized: boolean = false
 
   static get_default(): AudioControlService {
@@ -32,27 +33,83 @@ class AudioControlService {
     return this._headphoneControl
   }
 
+  get audioCard(): string {
+    return this._audioCard
+  }
+
   get initialized(): boolean {
     return this._initialized
+  }
+
+  private async _detectCard(): Promise<string> {
+    try {
+      const raw = await execAsync(["cat", "/proc/asound/cards"])
+      const cardIndices: string[] = []
+      for (const line of raw.split("\n")) {
+        const match = line.match(/^\s*(\d+)\s+\[/)
+        if (match) cardIndices.push(match[1])
+      }
+
+      if (cardIndices.length === 0) {
+        console.warn("[AudioControl] No ALSA cards found, falling back to 0")
+        return "0"
+      }
+
+      for (const idx of cardIndices) {
+        try {
+          const output = await execAsync(["amixer", "-c", idx, "scontrols"])
+          const controls = this._parseControls(output)
+          const hasPlayback = controls.some(c => c.type === "speaker" || c.type === "headphone")
+          if (hasPlayback) {
+            console.log(`[AudioControl] Auto-detected card ${idx}`)
+            return idx
+          }
+        } catch {
+          // Card exists but amixer failed — skip it
+        }
+      }
+
+      console.warn("[AudioControl] No card with playback controls found, falling back to 0")
+      return "0"
+    } catch (e) {
+      console.error("[AudioControl] Card detection failed:", e)
+      return "0"
+    }
   }
 
   private async _discoverControls(): Promise<void> {
     try {
       const config = ConfigService.get_default()
-      const audioCard = String(config.config.audio.card)
+      const cardOverride = config.config.audio.card
+
+      if (cardOverride !== undefined) {
+        this._audioCard = String(cardOverride)
+        console.log(`[AudioControl] Using config card override: ${this._audioCard}`)
+      } else {
+        this._audioCard = await this._detectCard()
+      }
 
       // Get all controls from amixer
-      const output = await execAsync(["amixer", "-c", audioCard, "scontrols"])
+      const output = await execAsync(["amixer", "-c", this._audioCard, "scontrols"])
       const controls = this._parseControls(output)
 
       console.log(`[AudioControl] Found ${controls.length} controls:`, controls.map(c => c.name))
 
-      // Find speaker control
-      const speakerMatches = controls.filter(c =>
-        /^(line out|speaker|front|surround|pcm|master)$/i.test(c.name)
-      )
-      if (speakerMatches.length > 0) {
-        this._speakerControl = speakerMatches[0].name
+      // Find speaker control (exclude Master as it's a global control)
+      // Priority order: Line Out > Speaker > Front > Surround > PCM
+      const speakerPriority = ["line out", "speaker", "front", "surround", "pcm"]
+      let speakerControl: string | null = null
+
+      for (const priority of speakerPriority) {
+        const match = controls.find(c => c.name.toLowerCase() === priority)
+        if (match) {
+          speakerControl = match.name
+          break
+        }
+      }
+
+      if (speakerControl) {
+        this._speakerControl = speakerControl
         console.log(`[AudioControl] Speaker control: ${this._speakerControl}`)
       } else {
         console.warn("[AudioControl] No speaker control found, using default: Line Out")
@@ -91,7 +148,7 @@ class AudioControlService {
         // Classify control type based on name
         if (/headphone|hp/i.test(name)) {
           type = "headphone"
-        } else if (/line out|speaker|front|surround|pcm|master/i.test(name)) {
+        } else if (/line out|speaker|front|surround|pcm/i.test(name)) {
           type = "speaker"
         }
 
@@ -102,19 +159,19 @@ class AudioControlService {
     return controls
   }
 
-  async getControlState(controlName: string, audioCard: string): Promise<boolean> {
+  async getControlState(controlName: string): Promise<boolean> {
     try {
-      const output = await execAsync(["amixer", "-c", audioCard, "sget", controlName])
+      const output = await execAsync(["amixer", "-c", this._audioCard, "sget", controlName])
       return output.includes("[on]")
     } catch (e) {
       return false
     }
   }
 
-  async setControlState(controlName: string, audioCard: string, state: "on" | "off"): Promise<void> {
+  async setControlState(controlName: string, state: "on" | "off"): Promise<void> {
     try {
       const amixerState = state === "on" ? "unmute" : "mute"
-      await execAsync(["amixer", "-c", audioCard, "sset", controlName, amixerState])
+      await execAsync(["amixer", "-c", this._audioCard, "sset", controlName, amixerState])
     } catch (e) {
       console.warn(`[AudioControl] Failed to set ${controlName} to ${state}:`, e)
     }
